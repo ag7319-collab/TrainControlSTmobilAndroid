@@ -19,14 +19,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -118,6 +116,14 @@ class MainActivity : ComponentActivity() {
                 )
             } else {
                 lightColorScheme(
+                    background = Color(0xFFF5F5F5),
+                    surface = Color.White,
+                    surfaceVariant = Color(0xFFE6E6E6),
+                    surfaceContainerLowest = Color.White,
+                    surfaceContainerLow = Color(0xFFF7F7F7),
+                    surfaceContainer = Color(0xFFF0F0F0),
+                    surfaceContainerHigh = Color(0xFFEAEAEA),
+                    surfaceContainerHighest = Color.White,
                     primary = PrimaryColor,
                     secondary = PrimaryColor,
                     tertiary = Color.Gray,
@@ -154,7 +160,7 @@ fun BatteryOptimizationDialog(onDismiss: () -> Unit) {
                     text = "Hinweis für Tablets & Samsung: Tippe unten auf 'App-Info öffnen', wähle dort 'Akku' und stelle die Hintergrundaktivität auf 'Uneingeschränkt'.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
                 )
             }
         },
@@ -175,7 +181,7 @@ fun BatteryOptimizationDialog(onDismiss: () -> Unit) {
                         }
                     }
                     onDismiss()
-                }
+                },
             ) {
                 Text("App-Info öffnen")
             }
@@ -184,7 +190,7 @@ fun BatteryOptimizationDialog(onDismiss: () -> Unit) {
             TextButton(onClick = onDismiss) {
                 Text("Später")
             }
-        }
+        },
     )
 }
 
@@ -271,9 +277,9 @@ class TrainViewModel(
             return
         }
 
-        val currentStation = stations.asSequence().filter { !it.placeId.startsWith("9900") }.minByOrNull { 
+        val currentStation = stations.asSequence().filter { [_, placeId] -> !placeId.startsWith("9900") }.minByOrNull { [_, _, _, lat, lon] ->
             val res = FloatArray(1)
-            Location.distanceBetween(location.latitude, location.longitude, it.lat, it.lon, res)
+            Location.distanceBetween(location.latitude, location.longitude, lat, lon, res)
             res[0]
         } ?: home
 
@@ -443,12 +449,15 @@ fun TrainApp(
     }
 
     // Handle back button for bottom sheet, settings, and dialogs
-    BackHandler(enabled = selectedTrain != null || showSettings || uiState is UIState.CustomSearch || uiState is UIState.LocationSelection) {
+    BackHandler(
+        enabled = (selectedTrain != null) || showSettings ||
+            (uiState is UIState.CustomSearch) || (uiState is UIState.LocationSelection),
+    ) {
         if (selectedTrain != null) {
             viewModel.selectTrain(null)
         } else if (showSettings) {
             viewModel.closeSettings()
-        } else if (uiState is UIState.CustomSearch || uiState is UIState.LocationSelection) {
+        } else if ((uiState is UIState.CustomSearch) || (uiState is UIState.LocationSelection)) {
             viewModel.cancelDialog()
         }
     }
@@ -611,7 +620,6 @@ fun ResultsScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun TrainItem(train: TrainInfo, target: StationData, onClick: () -> Unit) {
     val terminal = (train.lineTerminal ?: train.destination).split("/").first().trim()
@@ -716,9 +724,9 @@ fun TrainItem(train: TrainInfo, target: StationData, onClick: () -> Unit) {
                 modifier = Modifier.padding(top = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (rfiText != null) {
+                rfiText?.let { label ->
                     Text(
-                        text = rfiText,
+                        text = label,
                         color = if (train.isRfiDelayed) Color.Red else MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -726,9 +734,9 @@ fun TrainItem(train: TrainInfo, target: StationData, onClick: () -> Unit) {
                 if (rfiText != null && vtText != null) {
                     Text(text = "|", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
                 }
-                if (vtText != null) {
+                vtText?.let { label ->
                     Text(
-                        text = vtText,
+                        text = label,
                         color = if (train.isVtDelayed) Color.Red else MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -748,7 +756,10 @@ fun TripDetailBottomSheet(train: TrainInfo, onDismiss: () -> Unit) {
         onDismiss()
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -767,7 +778,7 @@ fun TripDetailBottomSheet(train: TrainInfo, onDismiss: () -> Unit) {
             val isSad = train.categoryNumber.contains("SAD", ignoreCase = true) || (train.uniqueRID?.contains("SAD", ignoreCase = true) == true)
             val sadSuffix = if (isSad) " (SAD)" else ""
             
-            val now = LocalDateTime.now()
+            val now = LocalDateTime.now(java.time.ZoneId.of("Europe/Rome"))
             val lastPassedIndex = train.stops.indexOfLast { stop ->
                 stop.isPassed == true || ((stop.isPassed != false) && train.getActualDateTimeForStop(stop).isBefore(now))
             }
@@ -948,7 +959,7 @@ fun SettingsDialog(onDismiss: () -> Unit, viewModel: TrainViewModel, prefs: Shar
     
     val categoryStates = remember {
         mutableStateMapOf<String, Boolean>().apply {
-            MainActivity.CATEGORY_GROUPS.forEach { (_, filters) ->
+            MainActivity.CATEGORY_GROUPS.values.forEach { filters ->
                 filters.forEach { put(it.prefKey, prefs.getBoolean(it.prefKey, it.defaultState)) }
             }
         }
@@ -1008,7 +1019,7 @@ fun SettingsDialog(onDismiss: () -> Unit, viewModel: TrainViewModel, prefs: Shar
                 TimerSection("Nach $homeGerman", timer2Enabled, timer2Hour, timer2Minute, timer2Days)
                 TimerSection("", timer4Enabled, timer4Hour, timer4Minute, timer4Days, showMasterCheckbox = false)
                 Spacer(modifier = Modifier.height(24.dp))
-                MainActivity.CATEGORY_GROUPS.forEach { (group, filters) ->
+                MainActivity.CATEGORY_GROUPS.forEach { [group, filters] ->
                     Text(group, style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
                     filters.forEach { filter ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1046,7 +1057,7 @@ fun SettingsDialog(onDismiss: () -> Unit, viewModel: TrainViewModel, prefs: Shar
                                     putInt("timer_4_hour", timer4Hour.intValue)
                                     putInt("timer_4_minute", timer4Minute.intValue)
                                     putStringSet("timer_4_days", timer4Days.value)
-                                    categoryStates.forEach { (k, v) -> putBoolean(k, v) }
+                                    categoryStates.forEach { [key, value] -> putBoolean(key, value) }
                                 }
                                 ScheduleHelper.scheduleAlarm(context, 1)
                                 ScheduleHelper.scheduleAlarm(context, 3)
@@ -1065,7 +1076,6 @@ fun SettingsDialog(onDismiss: () -> Unit, viewModel: TrainViewModel, prefs: Shar
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimerSection(
     label: String,
@@ -1075,7 +1085,7 @@ fun TimerSection(
     days: MutableState<Set<String>>,
     showMasterCheckbox: Boolean = true
 ) {
-    var showDialog by remember { mutableStateOf(false) }
+    var showDialog by remember { mutableStateOf(value = false) }
 
     if (showDialog) {
         val timePickerState = rememberTimePickerState(
@@ -1095,7 +1105,7 @@ fun TimerSection(
         }
     }
 
-    val isActuallyEnabled = if (showMasterCheckbox) enabled.value else true
+    val isActuallyEnabled = !showMasterCheckbox || enabled.value
 
     Column(modifier = Modifier.padding(vertical = 8.dp)) {
         if (showMasterCheckbox) {
@@ -1197,7 +1207,7 @@ fun AlarmSpinner(selected: Int, onSelected: (Int) -> Unit) {
     Box {
         Text(text = selectedLabel, modifier = Modifier.fillMaxWidth().clickable { expanded = true }.padding(8.dp).background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp))
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (value, label) -> 
+            options.forEach { [value, label] ->
                 DropdownMenuItem(text = { Text(label) }, onClick = { onSelected(value); expanded = false }) 
             }
         }

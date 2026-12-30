@@ -13,6 +13,9 @@ data class TrainStop(
     val isCancelled: Boolean = false,
     val isPassed: Boolean? = null,
 ) {
+    val confirmedPassed: Boolean
+        get() = isPassed == true
+
     fun getEffectiveTime(isPassed: Boolean = false, trainMaxDelay: Int = 0): String {
         if (isCancelled) return scheduledTime
         val usePassed = this.isPassed ?: isPassed
@@ -88,11 +91,14 @@ data class TrainInfo(
     val isCancelled: Boolean
         get() = (delay == "entfällt") || (rfiStatus == "entfällt") || (vtStatus == "entfällt")
 
+    val servesTarget: Boolean
+        get() = stopsAtTarget != false
+
     val hasAnyDelay: Boolean
-        get() = isCancelled || maxDelayMinutes > 0
+        get() = isCancelled || (maxDelayMinutes > 0)
 
     val hasNotificationDelay: Boolean
-        get() = isCancelled || maxDelayMinutes >= 6
+        get() = isCancelled || (maxDelayMinutes >= 6)
 
     val isRfiDelayed: Boolean
         get() = (rfiStatus == "Verspätung") || (rfiStatus == "entfällt")
@@ -103,7 +109,7 @@ data class TrainInfo(
     val maxDelayMinutes: Int
         get() {
             fun parse(s: String?): Int {
-                if (s == null || s.contains("-")) return 0
+                if ((s == null) || s.contains("-")) return 0
                 return s.filter { it.isDigit() }.toIntOrNull() ?: 0
             }
             return maxOf(parse(delay), maxOf(parse(rfiDelay), parse(vtDelay)))
@@ -128,7 +134,7 @@ data class TrainInfo(
     fun getVtDisplay(label: String): String? {
         val text = when (vtStatus) {
             "entfällt" -> {
-                if (delay == "entfällt" || rfiStatus == "entfällt") null 
+                if ((delay == "entfällt") || (rfiStatus == "entfällt")) null 
                 else "entfällt"
             }
             "Verspätung" -> vtDelay ?: "+?"
@@ -144,13 +150,11 @@ data class TrainInfo(
                 "Verspätung" -> rfiDelay ?: "+?"
                 else -> rfiDelay
             }
-            if (rfiText != null) {
-                append("RFI: Tab ($rfiText)")
-            }
+            rfiText?.let { append("RFI: Tab ($it)") }
 
             val vtText = when (vtStatus) {
                 "entfällt" -> {
-                    if (delay == "entfällt" || rfiStatus == "entfällt") null 
+                    if ((delay == "entfällt") || (rfiStatus == "entfällt")) null 
                     else "entfällt"
                 }
                 "Verspätung" -> vtDelay ?: "+?"

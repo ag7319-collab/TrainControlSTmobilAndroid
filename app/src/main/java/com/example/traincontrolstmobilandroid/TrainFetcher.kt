@@ -39,16 +39,14 @@ class TrainFetcher(context: Context) {
         onProgress: (String) -> Unit = {},
     ): List<TrainInfo> {
         if (!forceRefresh) {
-            val cached = getCachedTrains(fromStation.name, targetStation.name, includePreviousTrain)
-            if (cached != null) {
-                return cached
-            }
+            getCachedTrains(fromStation.name, targetStation.name, includePreviousTrain)?.let { return it }
         }
-        if (includePreviousTrain && cacheEntry != null && cacheEntry?.fromName == fromStation.name && cacheEntry?.toName == targetStation.name) {
-            val cached = cacheEntry!!
-            if (cached.previousTrain != null) {
-                return listOf(cached.previousTrain) + cached.upcomingTrains
-            }
+        val entryForRoute = cacheEntry
+        if (includePreviousTrain &&
+            (entryForRoute?.fromName == fromStation.name) &&
+            (entryForRoute.toName == targetStation.name)
+        ) {
+            entryForRoute.previousTrain?.let { return listOf(it) + entryForRoute.upcomingTrains }
         }
         val rawTrainList = mutableListOf<TrainInfo>()
         val limit = 10
@@ -63,7 +61,7 @@ class TrainFetcher(context: Context) {
         val allowItalo = prefs.getBoolean("cat_fv_italo", false)
         val allowIC = prefs.getBoolean("cat_fv_ic", false)
 
-        val now = LocalDateTime.now()
+        val now = LocalDateTime.now(ZoneId.of("Europe/Rome"))
 
         for (attempt in 1..2) {
             rawTrainList.clear()
@@ -74,7 +72,7 @@ class TrainFetcher(context: Context) {
 
                 val queryOffsets = if (includePreviousTrain) listOf(30L, 0L) else listOf(0L)
 
-                val (efaResults, rfiDoc) = coroutineScope {
+                val [efaResults, rfiDoc] = coroutineScope {
                     val efaDeferreds = queryOffsets.map { offset ->
                         async(Dispatchers.IO) {
                             val localEfaList = mutableListOf<TrainInfo>()
@@ -233,7 +231,7 @@ class TrainFetcher(context: Context) {
                                     if (!actualDeparture.isAfter(now.minusMinutes(135))) continue
                                     if (actualDeparture.isAfter(now.plusHours(5))) continue
 
-                                    if (localEfaList.any { (it.categoryNumber == transpName) && (it.time == planTime) }) continue
+                                    if (localEfaList.any { [number, _, time] -> (number == transpName) && (time == planTime) }) continue
 
                                     val trainInfo = TrainInfo(
                                         categoryNumber = transpName,
@@ -306,7 +304,7 @@ class TrainFetcher(context: Context) {
 
                 for (offsetList in efaResults) {
                     for (train in offsetList) {
-                        if (rawTrainList.any { (it.categoryNumber == train.categoryNumber) && (it.time == train.time) }) continue
+                        if (rawTrainList.any { [number, _, time] -> (number == train.categoryNumber) && (time == train.time) }) continue
                         rawTrainList.add(train)
                         if (rawTrainList.size >= internalLimit) break
                     }
@@ -318,7 +316,7 @@ class TrainFetcher(context: Context) {
                         val rfiRows = rfiDoc.select("tr")
                         
                         // 1. Bestehende Züge anreichern (Original-Logik)
-                        for ((i, train) in rawTrainList.withIndex()) {
+                        for ([i, train] in rawTrainList.withIndex()) {
                             val efaNum = train.categoryNumber.filter { it.isDigit() }
                             if (efaNum.isBlank()) continue
 
@@ -403,28 +401,29 @@ class TrainFetcher(context: Context) {
                                     }
                                 }
 
-                                if (directionMatches && rawTrainList.none { (it.categoryNumber.contains(rfiNum)) && (it.time == planTime) }) {
+                                if (directionMatches && rawTrainList.none { [number, _, time] -> number.contains(rfiNum) && (time == planTime) }) {
                                     val rawDelay = colTexts[timeIdx + 1]
                                     val platform = if (colTexts.size > (timeIdx + 2)) colTexts[timeIdx + 2] else "-"
                                     
                                     val isCancelled = rawDelay.contains("SOP", ignoreCase = true) || rawDelay.contains("CANC", ignoreCase = true) || row.text().contains("SOPPRESSO", ignoreCase = true)
-                                    val statusText = if (isCancelled) "entfällt" else if (rawDelay.isBlank() || rawDelay == "0" || rawDelay == "pünktlich") "pünktlich" else "Verspätung"
+                                    val statusText = if (isCancelled) "entfällt" else if (rawDelay.isBlank() || (rawDelay == "0") || (rawDelay == "pünktlich")) "pünktlich" else "Verspätung"
                                     val delayDisplay = if (isCancelled) "" else if (statusText == "pünktlich") "+0" else if (rawDelay.all { it.isDigit() }) "+$rawDelay" else rawDelay
 
-                                    rawTrainList.add(TrainInfo(
-                                        categoryNumber = trainTypeNum,
-                                        destination = destination,
-                                        time = planTime,
-                                        delay = if (isCancelled) "entfällt" else "pünktlich",
-                                        platform = platform,
-                                        hasDelay = isCancelled,
-                                        stopsAtTarget = true,
-                                        rfiDelay = delayDisplay,
-                                        rfiStatus = statusText,
-                                        planDate = now.format(DateTimeFormatter.ofPattern("yyyyMMdd")),
-                                        stops = emptyList(),
+                                    rawTrainList.add(
+                                        TrainInfo(
+                                            categoryNumber = trainTypeNum,
+                                            destination = destination,
+                                            time = planTime,
+                                            delay = if (isCancelled) "entfällt" else "pünktlich",
+                                            platform = platform,
+                                            hasDelay = isCancelled,
+                                            stopsAtTarget = true,
+                                            rfiDelay = delayDisplay,
+                                            rfiStatus = statusText,
+                                            planDate = now.format(DateTimeFormatter.ofPattern("yyyyMMdd")),
+                                            stops = emptyList(),
+                                        ),
                                     )
-                                )
                                 }
                             }
                         }
@@ -448,7 +447,7 @@ class TrainFetcher(context: Context) {
                                 if (updated.stops.isNotEmpty()) {
                                     val fromIdx = findStopIndex(updated.stops, fromStation)
                                     val toIdx = findStopIndex(updated.stops, targetStation)
-                                    if (fromIdx != -1 && toIdx != -1) {
+                                    if ((fromIdx != -1) && (toIdx != -1)) {
                                         updated = updated.copy(stopsAtTarget = toIdx > fromIdx)
                                     }
                                 }
@@ -470,19 +469,25 @@ class TrainFetcher(context: Context) {
             if (attempt == 1) delay(1.seconds)
         }
 
-        val upcomingTrains = rawTrainList.asSequence().filter { train ->
-            if (train.stopsAtTarget == false) return@filter false
-            val bestRealTime = getBestRealTime(train) ?: train.time
-            val actual = TrainInfo.calculateActualDateTime(
-                train.planDate ?: now.format(DateTimeFormatter.ofPattern("yyyyMMdd")),
-                train.time,
-                bestRealTime,
-            )
-            actual.isAfter(now.minusMinutes(2))
-        }.sortedWith(compareBy({ it.planDate }, { it.time })).take(limit).toList()
+        val [notYetDeparted, otherTrains] = rawTrainList.partition { train ->
+            !train.isCancelled && (train.maxDelayMinutes > 0) &&
+                (train.stops.firstOrNull()?.isPassed == false) &&
+                train.stops.none(TrainStop::confirmedPassed)
+        }
+        val upcomingTrains = (notYetDeparted.asSequence().filter(TrainInfo::servesTarget) +
+            otherTrains.asSequence().filter { train ->
+                if (!train.servesTarget) return@filter false
+                val bestRealTime = getBestRealTime(train) ?: train.time
+                val actual = TrainInfo.calculateActualDateTime(
+                    train.planDate ?: now.format(DateTimeFormatter.ofPattern("yyyyMMdd")),
+                    train.time,
+                    bestRealTime,
+                )
+                actual.isAfter(now.minusMinutes(2))
+            }).sortedWith(compareBy(TrainInfo::planDate, TrainInfo::time)).take(limit).toList()
 
-        val previousTrain = rawTrainList.asSequence().filter { train ->
-            if (train.stopsAtTarget == false) return@filter false
+        val previousTrain = otherTrains.asSequence().filter { train ->
+            if (!train.servesTarget) return@filter false
             val bestRealTime = getBestRealTime(train) ?: train.time
             val actual = TrainInfo.calculateActualDateTime(
                 train.planDate ?: now.format(DateTimeFormatter.ofPattern("yyyyMMdd")),
@@ -509,8 +514,8 @@ class TrainFetcher(context: Context) {
         cacheEntry = entry
         serializeCache(fromStation.name, targetStation.name, upcomingTrains)
 
-        return if (includePreviousTrain && previousTrain != null) {
-            listOf<TrainInfo>(previousTrain) + upcomingTrains
+        return if (includePreviousTrain && (previousTrain != null)) {
+            listOf(previousTrain) + upcomingTrains
         } else {
             upcomingTrains
         }
@@ -524,11 +529,11 @@ class TrainFetcher(context: Context) {
         }
         if (entry == null) return null
 
-        if (entry.fromName == fromName &&
-            entry.toName == toName &&
-            (System.currentTimeMillis() - entry.timestamp) < 120_000
+        if ((entry.fromName == fromName) &&
+            (entry.toName == toName) &&
+            ((System.currentTimeMillis() - entry.timestamp) < 120_000)
         ) {
-            return if (includePreviousTrain && entry.previousTrain != null) {
+            return if (includePreviousTrain && (entry.previousTrain != null)) {
                 listOf(entry.previousTrain) + entry.upcomingTrains
             } else {
                 entry.upcomingTrains
@@ -543,43 +548,38 @@ class TrainFetcher(context: Context) {
             root.put("from", fromName)
             root.put("to", toName)
             root.put("time", System.currentTimeMillis())
-            val array = JSONArray()
-            for (train in trains) {
-                val obj = JSONObject()
-                obj.put("categoryNumber", train.categoryNumber)
-                obj.put("destination", train.destination)
-                obj.put("time", train.time)
-                obj.put("delay", train.delay)
-                obj.put("platform", train.platform)
-                obj.put("hasDelay", train.hasDelay)
-                obj.put("isBus", train.isBus)
-                train.stopsAtTarget?.let { obj.put("stopsAtTarget", it) }
-                train.rfiDelay?.let { obj.put("rfiDelay", it) }
-                train.rfiStatus?.let { obj.put("rfiStatus", it) }
-                train.vtDelay?.let { obj.put("vtDelay", it) }
-                train.vtStatus?.let { obj.put("vtStatus", it) }
-                train.lineOrigin?.let { obj.put("lineOrigin", it) }
-                train.lineTerminal?.let { obj.put("lineTerminal", it) }
-                train.planDate?.let { obj.put("planDate", it) }
-                train.uniqueRID?.let { obj.put("uniqueRID", it) }
-
-                val stopsArray = JSONArray()
-                for (stop in train.stops) {
-                    val sObj = JSONObject()
-                    sObj.put("name", stop.name)
-                    sObj.put("scheduledTime", stop.scheduledTime)
-                    sObj.put("actualTime", stop.actualTime)
-                    sObj.put("delay", stop.delay)
-                    sObj.put("isCancelled", stop.isCancelled)
-                    stop.isPassed?.let { sObj.put("isPassed", it) }
-                    stopsArray.put(sObj)
-                }
-                obj.put("stops", stopsArray)
-                array.put(obj)
-            }
-            root.put("trains", array)
+            root.put("trains", JSONArray(trains.map { it.toCacheJson() }))
             prefs.edit { putString("train_cache_v1", root.toString()) }
         } catch (_: Exception) { }
+    }
+
+    private fun TrainStop.toCacheJson() = JSONObject().apply {
+        put("name", name)
+        put("scheduledTime", scheduledTime)
+        put("actualTime", actualTime)
+        put("delay", delay)
+        put("isCancelled", isCancelled)
+        isPassed?.let { put("isPassed", it) }
+    }
+
+    private fun TrainInfo.toCacheJson() = JSONObject().apply {
+        put("categoryNumber", categoryNumber)
+        put("destination", destination)
+        put("time", time)
+        put("delay", delay)
+        put("platform", platform)
+        put("hasDelay", hasDelay)
+        put("isBus", isBus)
+        stopsAtTarget?.let { put("stopsAtTarget", it) }
+        rfiDelay?.let { put("rfiDelay", it) }
+        rfiStatus?.let { put("rfiStatus", it) }
+        vtDelay?.let { put("vtDelay", it) }
+        vtStatus?.let { put("vtStatus", it) }
+        lineOrigin?.let { put("lineOrigin", it) }
+        lineTerminal?.let { put("lineTerminal", it) }
+        planDate?.let { put("planDate", it) }
+        uniqueRID?.let { put("uniqueRID", it) }
+        put("stops", JSONArray(stops.map { it.toCacheJson() }))
     }
 
     private fun loadCacheFromPrefs(): CacheEntry? {
@@ -602,7 +602,7 @@ class TrainFetcher(context: Context) {
                         actualTime = sObj.getString("actualTime"),
                         delay = sObj.getString("delay"),
                         isCancelled = sObj.optBoolean("isCancelled", false),
-                        isPassed = if (sObj.has("isPassed")) sObj.getBoolean("isPassed") else null
+                        isPassed = if (sObj.has("isPassed")) sObj.getBoolean("isPassed") else null,
                     )
                 }
                 TrainInfo(
@@ -622,7 +622,7 @@ class TrainFetcher(context: Context) {
                     lineTerminal = obj.optString("lineTerminal").takeIf { it.isNotEmpty() },
                     planDate = obj.optString("planDate").takeIf { it.isNotEmpty() },
                     uniqueRID = obj.optString("uniqueRID").takeIf { it.isNotEmpty() },
-                    stops = stops
+                    stops = stops,
                 )
             }
             return CacheEntry(fromName, toName, timestamp, upcomingTrains = trains, previousTrain = null)
@@ -665,7 +665,7 @@ class TrainFetcher(context: Context) {
         }
     }
 
-    private fun fetchViaggiaTrenoUpdate(train: TrainInfo): TrainInfo {
+    private suspend fun fetchViaggiaTrenoUpdate(train: TrainInfo): TrainInfo {
         val num = train.categoryNumber.filter { it.isDigit() }
         if (num.isBlank()) return train
 
@@ -729,42 +729,36 @@ class TrainFetcher(context: Context) {
                     
                     // Fetch full stop list from ViaggiaTreno
                     val vtStops = mutableListOf<TrainStop>()
+                    val timeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.of("Europe/Rome"))
                     val fermateArray = andamentoJson.optJSONArray("fermate")
                     if (fermateArray != null) {
                         for (j in 0 until fermateArray.length()) {
                             val f = fermateArray.getJSONObject(j)
                             val sName = f.optString("stazione").split("/").first().trim()
-                            val sTime = if (f.optLong("partenza_teorica") > 0) {
-                                Instant.ofEpochMilli(f.optLong("partenza_teorica")).atZone(
-                                    ZoneId.of("Europe/Rome")).toLocalTime().format(
-                                    DateTimeFormatter.ofPattern("HH:mm"))
-                            } else {
-                                Instant.ofEpochMilli(f.optLong("arrivo_teorico")).atZone(ZoneId.of("Europe/Rome")).toLocalTime().format(
-                                    DateTimeFormatter.ofPattern("HH:mm"))
-                            }
+                            val scheduledDeparture = f.optLong("partenza_teorica")
+                            val scheduledTime = scheduledDeparture.takeIf { it > 0 } ?: f.optLong("arrivo_teorico")
+                            val sTime = timeFormatter.format(Instant.ofEpochMilli(scheduledTime))
                             val fermataType = f.optInt("actualFermataType", -1)
                             val hasRealDeparture = f.optLong("partenzaReale") > 0
                             val hasRealArrival = f.optLong("arrivoReale") > 0
                             val isStopPassed = (fermataType == 1) || hasRealDeparture || hasRealArrival
 
                             var delayVal = f.optInt("ritardo", f.optInt("ritardoPartenza", f.optInt("ritardoArrivo", 0)))
-                            if (delayVal <= 0 && hasRealDeparture && f.optLong("partenza_teorica") > 0) {
+                            if ((delayVal <= 0) && hasRealDeparture && (scheduledDeparture > 0)) {
                                 val diffSec = (f.optLong("partenzaReale") - f.optLong("partenza_teorica")) / 1000
                                 if (diffSec >= 60) {
                                     delayVal = (diffSec / 60).toInt()
                                 }
                             }
 
-                            if (!isStopPassed && delayVal <= 0 && ritardo > 0) {
+                            if (!isStopPassed && (delayVal <= 0) && (ritardo > 0)) {
                                 delayVal = ritardo
                             }
 
                             val aTime = if (hasRealDeparture) {
-                                Instant.ofEpochMilli(f.optLong("partenzaReale")).atZone(ZoneId.of("Europe/Rome")).toLocalTime().format(
-                                    DateTimeFormatter.ofPattern("HH:mm"))
+                                timeFormatter.format(Instant.ofEpochMilli(f.optLong("partenzaReale")))
                             } else if (hasRealArrival) {
-                                Instant.ofEpochMilli(f.optLong("arrivoReale")).atZone(ZoneId.of("Europe/Rome")).toLocalTime().format(
-                                    DateTimeFormatter.ofPattern("HH:mm"))
+                                timeFormatter.format(Instant.ofEpochMilli(f.optLong("arrivoReale")))
                             } else if (delayVal > 0) {
                                 TrainInfo.parseLocalTime(sTime)?.plusMinutes(delayVal.toLong())?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: sTime
                             } else sTime
@@ -781,7 +775,7 @@ class TrainFetcher(context: Context) {
                             vtDelay = "", 
                             lineOrigin = vtOrigin ?: train.lineOrigin, 
                             lineTerminal = vtDest ?: train.lineTerminal,
-                            stops = vtStops.ifEmpty { train.stops }
+                            stops = vtStops.ifEmpty { train.stops },
                         )
                     } else if (ritardo != -999) {
                         val vtDisplay = if (ritardo >= 0) "+$ritardo" else ritardo.toString()
@@ -791,17 +785,15 @@ class TrainFetcher(context: Context) {
                             vtStatus = vtStatus,
                             lineOrigin = vtOrigin ?: train.lineOrigin, 
                             lineTerminal = vtDest ?: train.lineTerminal,
-                            stops = vtStops.ifEmpty { train.stops }
+                            stops = vtStops.ifEmpty { train.stops },
                         )
                     } else null
 
-                    if (updatedTrain != null) {
-                        return updatedTrain
-                    }
+                    updatedTrain?.let { return it }
                 }
             } catch (_: Exception) { }
             if (attempt == 1) {
-                runCatching { Thread.sleep(250) }
+                delay(250.milliseconds)
             }
         }
         return train
@@ -935,8 +927,8 @@ class TrainFetcher(context: Context) {
         cleanNames.addAll(station.name.split("/").map { it.trim().lowercase() })
         cleanNames.addAll(station.aliases.map { it.lowercase() })
 
-        return stops.indexOfFirst { stop ->
-            val stopNameLower = stop.name.lowercase()
+        return stops.indexOfFirst { [name] ->
+            val stopNameLower = name.lowercase()
             cleanNames.any { stopNameLower.contains(it) || it.contains(stopNameLower) }
         }
     }

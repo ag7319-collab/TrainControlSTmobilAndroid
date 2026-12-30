@@ -30,7 +30,7 @@ class NotificationHelper(private val context: Context) {
         message: String,
         title: String = "Zug-Anzeige",
         isSilent: Boolean = false,
-        notificationId: Int = 1001
+        notificationId: Int = 1001,
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ActivityCompat.checkSelfPermission(
@@ -50,7 +50,7 @@ class NotificationHelper(private val context: Context) {
             val silentChannel = NotificationChannel(
                 channelId,
                 "Status-Infos (leise)",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_LOW,
             ).apply {
                 description = "Unaufdringliche Statusmeldungen"
                 enableVibration(false)
@@ -61,7 +61,7 @@ class NotificationHelper(private val context: Context) {
             val channel = NotificationChannel(
                 channelId,
                 context.getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_HIGH
+                NotificationManager.IMPORTANCE_HIGH,
             ).apply {
                 description = context.getString(R.string.notification_channel_description)
                 enableVibration(true)
@@ -81,9 +81,11 @@ class NotificationHelper(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             // Disable system-generated actions (like "Open Map")
-            .setExtras(Bundle().apply {
-                putBoolean("android.allowSystemGeneratedContextualActions", false)
-            })
+            .setExtras(
+                Bundle().apply {
+                    putBoolean("android.allowSystemGeneratedContextualActions", false)
+                },
+            )
 
         // Add Content Intent to open the app
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -93,7 +95,7 @@ class NotificationHelper(private val context: Context) {
             context,
             notificationId,
             openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         builder.setContentIntent(openPendingIntent)
 
@@ -105,7 +107,7 @@ class NotificationHelper(private val context: Context) {
             context,
             0,
             refreshIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         builder.addAction(android.R.drawable.ic_menu_rotate, "Aktualisieren", refreshPendingIntent)
 

@@ -33,22 +33,26 @@ class TrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val allStations = loadStationsFromAssets(applicationContext)
 
         var gpsAtHome = false
-        if (useGpsWork && ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+        if (useGpsWork && (ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED)
+        ) {
             try {
                 val fusedLocationClient = LocationServices.getFusedLocationProviderClient(applicationContext)
                 val location = Tasks.await(fusedLocationClient.lastLocation, 3, TimeUnit.SECONDS)
                 if (location != null) {
                     val currentStation = allStations.asSequence()
-                        .filter { !it.placeId.startsWith("9900") }
-                        .minByOrNull {
+                        .filter { [_, placeId] -> !placeId.startsWith("9900") }
+                        .minByOrNull { [_, _, _, lat, lon] ->
                             val res = FloatArray(1)
-                            Location.distanceBetween(location.latitude, location.longitude, it.lat, it.lon, res)
+                            Location.distanceBetween(location.latitude, location.longitude, lat, lon, res)
                             res[0]
                         }
-                    if (currentStation != null) {
-                        if (currentStation.name != homeStationName) {
-                            workStationName = currentStation.name
-                            prefs.edit { putString("work_station", currentStation.name) }
+                    currentStation?.name?.let { stationName ->
+                        if (stationName != homeStationName) {
+                            workStationName = stationName
+                            prefs.edit { putString("work_station", stationName) }
                         } else {
                             gpsAtHome = true
                         }
@@ -57,8 +61,8 @@ class TrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             } catch (_: Exception) { }
         }
 
-        val homeStation = allStations.firstOrNull { it.name == homeStationName } ?: return@withContext Result.failure()
-        val workStation = allStations.firstOrNull { it.name == workStationName } ?: return@withContext Result.failure()
+        val homeStation = allStations.firstOrNull { [name] -> name == homeStationName } ?: return@withContext Result.failure()
+        val workStation = allStations.firstOrNull { [name] -> name == workStationName } ?: return@withContext Result.failure()
 
         val timerIndex = inputData.getInt("timer_index", 1)
 
@@ -98,7 +102,7 @@ class TrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 notificationHelper.sendGarminNotification(
                     message = applicationContext.getString(R.string.no_internet), 
                     title = "Zug-Anzeige",
-                    isSilent = true
+                    isSilent = true,
                 )
                 return@withContext Result.retry()
             }
@@ -111,7 +115,7 @@ class TrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             return@withContext Result.success()
         }
 
-        val relevantTrains = trains.filter { it.stopsAtTarget != false }
+        val relevantTrains = trains.filter(TrainInfo::servesTarget)
         val alarmTrainCount = prefs.getInt("alarm_train_count", 3)
 
         // Vorherige Benachrichtigungen löschen
@@ -120,10 +124,14 @@ class TrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         }
 
         var hasShownNotification = false
-        val trainsToNotify = relevantTrains.take(alarmTrainCount).withIndex().filter { it.value.hasNotificationDelay }
+        val trainsToNotify = relevantTrains.asSequence()
+            .take(alarmTrainCount)
+            .withIndex()
+            .filter { [_, train] -> train.hasNotificationDelay }
+            .toList()
 
         // Benachrichtigungen in umgekehrter Reihenfolge senden, damit der 1. Zug auf dem Smartphone oben erscheint
-        trainsToNotify.reversed().forEach { (index, train) ->
+        trainsToNotify.reversed().forEach { [index, train] ->
             if (!hasShownNotification) {
                 notificationHelper.playSingleBeep()
                 hasShownNotification = true
@@ -139,7 +147,7 @@ class TrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             notificationHelper.sendGarminNotification(
                 message = "Zug ${train.categoryNumber}\nnach ${train.lineTerminal ?: train.destination}\n${train.time} Uhr\n$fullDelay",
                 title = if (train.isCancelled) "❌ Zugausfall" else "⚠️ Zugverspätung",
-                notificationId = 1001 + index
+                notificationId = 1001 + index,
             )
         }
 

@@ -13,7 +13,7 @@ import java.util.Calendar
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val timerIndex = intent.getIntExtra("timer_index", 1)
-        val dayKey = when (Calendar.getInstance().get(Calendar.DAY_OF_WEEK)) {
+        val dayKey = when (Calendar.getInstance()[Calendar.DAY_OF_WEEK]) {
             Calendar.MONDAY -> "mon"
             Calendar.TUESDAY -> "tue"
             Calendar.WEDNESDAY -> "wed"
